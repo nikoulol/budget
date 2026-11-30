@@ -168,6 +168,9 @@ h2 small{font-family:var(--sans);font-size:13px;font-weight:400;color:var(--ink-
 .aico{flex:none;border-radius:7px;object-fit:cover;background:#fff}
 .acct .ab{display:block;margin-top:6px;font-size:21px;font-weight:var(--wb);font-variant-numeric:tabular-nums;line-height:1.15}
 .acct .ab.unset{font-size:15px;font-weight:var(--w)}
+.acct .ab.hid{letter-spacing:.18em;color:rgba(255,255,255,.75)}
+@keyframes abshow{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.acct .ab.shown{animation:abshow .3s var(--ease-out) both}
 .acct .as{display:block;font-size:12px;color:rgba(255,255,255,.86);margin-top:2px}
 .acct.neg .ab{color:#FFE3EC}
 .paywith{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
@@ -1022,7 +1025,6 @@ function render(){
 }
 
 /* ---------- money on hand ---------- */
-const KIND = {digital:{c:'#2F6DBE', bg:'#DFEFFF', label:'Digital'}, cash:{c:'#237F59', bg:'#DBF5E8', label:'Cash'}};
 const ICON = {
   digital:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10.5 18.5h3"/></svg>',
   cash:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/></svg>',
@@ -1057,20 +1059,34 @@ function salaryDeposits(since){
   }
   return out;
 }
-function renderAccounts(enter){
+// the savings balance stays covered until you tap it, and re-covers when you leave the app
+let saveShown = false, saveJustShown = false;
+function renderAccounts(enter = ''){
   const totals = {digital:0, cash:0}, any = {digital:false, cash:false};
   $('accts').innerHTML = state.accounts.map((a, i) => {
-    const k = KIND[a.kind] || KIND.digital, b = balanceOf(a), group = a.kind === 'cash' ? 'cash' : 'digital';
-    if(b !== null){ totals[group] += b; any[group] = true; }
-    return `<button class="acct ${enter} ${b !== null && b < 0 ? 'neg' : ''}" data-id="${a.id}" style="--i:${i + 1};--c:${colorOf(a)}" aria-label="${esc(a.name)}: ${b === null ? 'set balance' : peso(b)}">
+    const b = balanceOf(a), group = a.kind === 'cash' ? 'cash' : 'digital';
+    // savings is deliberately not "money on hand": it stays out of the spendable totals
+    const isSave = a.id === state.saveAcct, hid = isSave && b !== null && !saveShown;
+    if(b !== null && !isSave){ totals[group] += b; any[group] = true; }
+    const amt = hid ? '<span class="ab hid">₱ • • • •</span>'
+      : b === null ? '<span class="ab unset">Set balance</span>'
+      : `<span class="ab${isSave && saveJustShown ? ' shown' : ''}">${peso(b)}</span>`;
+    return `<button class="acct ${enter} ${b !== null && b < 0 && !hid ? 'neg' : ''}" data-id="${a.id}" style="--i:${i + 1};--c:${colorOf(a)}" aria-label="${esc(a.name)}: ${hid ? 'hidden, tap to show' : b === null ? 'set balance' : peso(b)}">
       <span class="an">${iconOf(a, 26)}${esc(a.name)}</span>
-      ${b === null ? '<span class="ab unset">Set balance</span>' : `<span class="ab">${peso(b)}</span>`}
-      <span class="as">${b === null ? 'Tap to add what it has' : 'Tap to correct'}</span></button>`;
+      ${amt}
+      <span class="as">${hid ? 'Tap to show' : b === null ? 'Tap to add what it has' : 'Tap to correct'}</span></button>`;
   }).join('');
-  $('accts').querySelectorAll('.acct').forEach(el => el.onclick = () => openAcct(el.dataset.id));
+  saveJustShown = false;
+  $('accts').querySelectorAll('.acct').forEach(el => el.onclick = () => {
+    // first tap uncovers it, so savings can never be edited without being looked at
+    if(el.dataset.id === state.saveAcct && !saveShown){ saveShown = saveJustShown = true; renderAccounts(); return; }
+    openAcct(el.dataset.id);
+  });
   const parts = [];
   if(any.digital) parts.push(`Digital ${peso(totals.digital)}`);
   if(any.cash) parts.push(`Cash ${peso(totals.cash)}`);
+  const sv = acctOf(state.saveAcct), sb = sv ? balanceOf(sv) : null;
+  if(sb !== null) parts.push(saveShown ? `Savings ${peso(sb)}` : 'Savings hidden');
   $('moneySub').textContent = parts.join(' · ');
 }
 let acctEditing = null;
@@ -1782,6 +1798,7 @@ $('forgotBtn').onclick = async () => {
   pinMode = 'set'; pinBuf = ''; $('pinTitle').textContent = 'Set a PIN'; pinUI('Pick 4 digits to lock your memories');
 };
 document.addEventListener('visibilitychange', () => {
+  if(document.hidden && saveShown){ saveShown = false; renderAccounts(); }
   if(document.hidden && memUnlocked){ memUnlocked = false; closeViewer(); if(openSheet === $('memSheet')) hideSheet(true); setView('money'); }
 });
 
