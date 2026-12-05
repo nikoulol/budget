@@ -471,7 +471,7 @@ input[type=date].field::-webkit-date-and-time-value{text-align:left}
       <button class="xferbtn" id="xferBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>Transfer</button>
       <button class="xferbtn" id="incBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add income</button>
     </div>
-    <h2 class="hand"><span class="dd" id="ddStar"></span>Set aside first <small>locked every cutoff</small></h2>
+    <h2 class="hand" id="fixedHead"><span class="dd" id="ddStar"></span>Set aside first <small>locked every cutoff</small></h2>
     <div class="fixed" id="fixed"></div>
     <h2 class="hand"><span class="dd" id="ddBill"></span>Bills this period</h2>
     <div class="bills" id="bills"></div>
@@ -575,7 +575,7 @@ input[type=date].field::-webkit-date-and-time-value{text-align:left}
     <p class="note" id="paidWhy"></p>
     <label class="check"><input type="checkbox" id="payDefault" checked> Use this for every cutoff</label>
     <div class="paywith" id="payInto" role="radiogroup" aria-label="Lands in" style="margin-top:12px"></div>
-    <p class="note">Family support and savings (₱3,000) come out of this first.</p>
+    <p class="note" id="payFixedNote"></p>
   </div>
   <button class="primary" id="paySave" style="margin-top:16px">Save pay</button>
 </section>
@@ -603,7 +603,11 @@ input[type=date].field::-webkit-date-and-time-value{text-align:left}
     <div class="fonts" id="fonts" role="radiogroup" aria-label="Font"></div>
     <label for="defPay">Usual pay per cutoff</label>
     <div class="money"><input class="field" id="defPay" inputmode="decimal" placeholder="12000" autocomplete="off"></div>
-    <p class="note">Family support and savings stay locked at ₱1,500 each.</p>
+    <label for="fxFamily">Family support per cutoff</label>
+    <div class="money"><input class="field" id="fxFamily" inputmode="decimal" placeholder="1500" autocomplete="off"></div>
+    <label for="fxSavings">Savings per cutoff</label>
+    <div class="money"><input class="field" id="fxSavings" inputmode="decimal" placeholder="1500" autocomplete="off"></div>
+    <p class="note" id="fxNote"></p>
     <div id="installRow" hidden>
       <label>App</label>
       <button class="ghost" id="installBtn">Install as an app</button>
@@ -691,9 +695,19 @@ input[type=date].field::-webkit-date-and-time-value{text-align:left}
 <script>
 /* ---------- categories ---------- */
 const FIXED = [
-  {id:'family',  name:'Family support', amount:1500, c:'#9A6A00', bg:'#FFF1C2', tape:'#FF8FA3', tape2:'#FFB8C6'},
-  {id:'savings', name:'Savings',        amount:1500, c:'#B2385A', bg:'#FFE3EC', tape:'#8EC3F0', tape2:'#B9DCFA'},
+  {id:'family',  name:'Family support', c:'#9A6A00', bg:'#FFF1C2', tape:'#FF8FA3', tape2:'#FFB8C6'},
+  {id:'savings', name:'Savings',        c:'#B2385A', bg:'#FFE3EC', tape:'#8EC3F0', tape2:'#B9DCFA'},
 ];
+// how much each one takes from every pay, editable in Settings. 0 switches it off.
+const FIXED_DEFAULT = {family:1500, savings:1500};
+const fixedAmt = id => { const v = state.fixed && state.fixed[id]; return typeof v === 'number' && v >= 0 ? v : FIXED_DEFAULT[id]; };
+const fixedTotal = () => FIXED.reduce((s, f) => s + fixedAmt(f.id), 0);
+function fixedLine(){
+  const on = FIXED.filter(f => fixedAmt(f.id) > 0);
+  if(!on.length) return 'Nothing is set aside before spending right now.';
+  const names = on.map(f => f.name).join(' and ').toLowerCase();
+  return `${names[0].toUpperCase()}${names.slice(1)} (${peso(fixedTotal())}) ${on.length > 1 ? 'come' : 'comes'} out of every pay first.`;
+}
 const BUILTIN = [
   {id:'transport', name:'Daily transportation', short:'Transpo',    want:false, c:'#2F6DBE', bg:'#DFEFFF', chips:[13,15,25,50,100]},
   {id:'food',      name:'Daily food',           short:'Food',       want:false, c:'#C9412F', bg:'#FFE4DC', chips:[50,80,120,150,250]},
@@ -716,9 +730,8 @@ const FONTS = [
   {id:'journal', label:'Journal', sans:'Fraunces', hand:'Reenie Beanie', w:600},
   {id:'marker',  label:'Marker',  sans:'Bricolage Grotesque', hand:'Kalam', w:700},
 ];
-const FIXED_TOTAL = FIXED.reduce((s, f) => s + f.amount, 0);
 const KEY = 'cutoff-journal-v1';
-const DEFAULTS = {pay:0, payOverrides:{}, paydayOverrides:{}, bills:[{id:'b1', name:'Spotify', amount:0, day:null, want:true}], accounts:[{id:'cbc', name:'Chinabank', kind:'digital', base:null, setAt:0}, {id:'mari', name:'Maribank', kind:'digital', base:null, setAt:0}, {id:'gcash', name:'GCash', kind:'digital', base:null, setAt:0}, {id:'cash', name:'Cash', kind:'cash', base:null, setAt:0}], lastPay:'cash', font:'journal', customCats:[], entries:[], transfers:[], income:[], payAcct:'cbc', saveAcct:'mari', pinHash:null, pinAlgo:null};
+const DEFAULTS = {pay:0, payOverrides:{}, paydayOverrides:{}, bills:[{id:'b1', name:'Spotify', amount:0, day:null, want:true}], accounts:[{id:'cbc', name:'Chinabank', kind:'digital', base:null, setAt:0}, {id:'mari', name:'Maribank', kind:'digital', base:null, setAt:0}, {id:'gcash', name:'GCash', kind:'digital', base:null, setAt:0}, {id:'cash', name:'Cash', kind:'cash', base:null, setAt:0}], lastPay:'cash', font:'journal', customCats:[], entries:[], transfers:[], income:[], payAcct:'cbc', saveAcct:'mari', fixed:{family:1500, savings:1500}, pinHash:null, pinAlgo:null};
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function normalize(d){
@@ -846,7 +859,7 @@ function cutData(key){
   const spent = round2(entries.reduce((a, x) => a + x.amount, 0) + fees);
   const pay = state.payOverrides[key] ?? state.pay;
   const bills = billsIn(start, end), billTotal = round2(bills.reduce((a, b) => a + b.amount, 0));
-  return {start, end, entries, xfers, incs, fees, by, count, spent, pay, bills, billTotal, remaining: round2(pay - FIXED_TOTAL - billTotal - spent)};
+  return {start, end, entries, xfers, incs, fees, by, count, spent, pay, bills, billTotal, remaining: round2(pay - fixedTotal() - billTotal - spent)};
 }
 
 function countTo(el, from, to){
@@ -899,7 +912,7 @@ function sweepSavings(){
     if(state.swept[k]) continue;
     const extra = d.incs.reduce((s, x) => s + x.amount, 0);
     // the locked savings plus whatever is left; overspending eats into the locked part first
-    const lock = FIXED.find(f => f.id === 'savings').amount;
+    const lock = fixedAmt('savings');
     const left = d.pay ? Math.max(0, round2(lock + d.remaining + extra)) : 0;
     if(left > 0){
       state.transfers.push({id:'t' + Date.now().toString(36) + i, from:state.payAcct, to:state.saveAcct, amount:left, fee:0, date:iso(addDays(d.end, 1)), ts:Date.now(), auto:k});
@@ -921,7 +934,7 @@ function render(){
   if(!d.pay){
     hero.innerHTML = `
       <div class="sticker">${ART.wallet}</div>
-      <p class="big"><span class="hl" id="remain">${peso(FIXED_TOTAL + d.billTotal + d.spent)}</span><span class="hand">used so far</span></p>
+      <p class="big"><span class="hl" id="remain">${peso(fixedTotal() + d.billTotal + d.spent)}</span><span class="hand">used so far</span></p>
       <button class="setpay ${enter}" id="setPayBtn">${ART.savings}
         <div><strong>Add your ${payName(viewKey)}</strong><span>Then this shows what's left from it.</span></div></button>`;
     $('setPayBtn').onclick = openPay;
@@ -929,7 +942,7 @@ function render(){
   } else {
     const wants = round2(d.entries.filter(x => catOf(x.cat).want).reduce((s, x) => s + x.amount, 0) + d.bills.filter(b => b.want).reduce((s, b) => s + b.amount, 0));
     const needs = round2(d.spent + d.billTotal - wants);
-    const usedPct = (FIXED_TOTAL + d.billTotal + d.spent) / d.pay * 100;
+    const usedPct = (fixedTotal() + d.billTotal + d.spent) / d.pay * 100;
     const daysLeft = isCur ? Math.round((d.end - t) / DAY) + 1 : 0;
     const perDay = isCur && d.remaining > 0 ? d.remaining / daysLeft : null;
     hero.innerHTML = `
@@ -948,12 +961,15 @@ function render(){
     shownRemaining = d.remaining;
   }
 
-  $('fixed').innerHTML = FIXED.map((f, i) => `
+  // one card per thing you set aside; anything set to 0 drops out, heading and all
+  const setAside = FIXED.filter(f => fixedAmt(f.id) > 0);
+  $('fixedHead').hidden = !setAside.length;
+  $('fixed').innerHTML = setAside.map((f, i) => `
     <div class="fx ${enter}" style="--i:${i};--c:${f.c};--c-bg:${f.bg};--tape:${f.tape};--tape-2:${f.tape2}">
       <span class="tape"></span>
       <div class="art">${ART[f.id]}</div>
       <div class="nm">${f.name}</div>
-      <div class="amt">${peso(f.amount)}</div>
+      <div class="amt">${peso(fixedAmt(f.id))}</div>
       <div class="lock"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#24306E" stroke-width="2.6" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="3" fill="#24306E"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="sr-only">Locked</span></div>
     </div>`).join('');
 
@@ -1564,6 +1580,7 @@ function openPay(){
   $('paidWhy').textContent = why && !state.paydayOverrides[viewKey] ? `Moved earlier because ${why}.` : 'Change it if your pay came on another day.';
   $('payDefault').checked = !(viewKey in state.payOverrides) || !state.pay;
   payInto = acctOf(state.payAcct) ? state.payAcct : null; drawPayInto();
+  $('payFixedNote').textContent = fixedLine();
   showSheet($('paySheet'));
   setTimeout(() => $('payIn').focus({preventScroll:true}), 350);
 }
@@ -1650,11 +1667,24 @@ function drawSaveInto(){
   }, a => a.id === state.payAcct);
   const sv = acctOf(state.saveAcct);
   $('saveIntoNote').textContent = sv
-    ? `When a cutoff ends, the locked ${peso(FIXED.find(f => f.id === 'savings').amount)} plus whatever is left moves to ${sv.name}. Greyed-out accounts are where your pay lands.`
+    ? `When a cutoff ends, the locked ${peso(fixedAmt('savings'))} plus whatever is left moves to ${sv.name}. Greyed-out accounts are where your pay lands.`
     : 'Pick an account for the end-of-cutoff savings. Nothing is swept until you do.';
 }
+// what comes off every pay before bills and spending
+function drawFixed(){
+  $('fxFamily').value = fixedAmt('family') || '';
+  $('fxSavings').value = fixedAmt('savings') || '';
+  $('fxNote').textContent = fixedLine();
+}
+FIXED.forEach(f => {
+  const el = $(f.id === 'family' ? 'fxFamily' : 'fxSavings');
+  el.oninput = () => {
+    state.fixed = {...FIXED_DEFAULT, ...state.fixed, [f.id]: round2(Number(el.value.replace(/[^0-9.]/g, '')) || 0)};
+    save(); $('fxNote').textContent = fixedLine(); shownRemaining = null; render();
+  };
+});
 function openSettings(){
-  drawAccts(); drawCatList(); drawFonts(); drawBills(); drawSaveInto();
+  drawAccts(); drawCatList(); drawFonts(); drawBills(); drawSaveInto(); drawFixed();
   $('defPay').value = state.pay || '';
   showSheet($('setSheet'));
 }
